@@ -7,13 +7,15 @@ import { motion } from 'framer-motion';
 interface DraggableStudentCardProps {
   student: Student;
   groupId?: string;
-  onDoubleClick: (student: Student) => void;
+  onClick?: (student: Student) => void;
+  onDoubleClick?: (student: Student) => void;
   rank?: number;
 }
 
 const DraggableStudentCard: React.FC<DraggableStudentCardProps> = ({
   student,
   groupId,
+  onClick,
   onDoubleClick,
   rank,
 }) => {
@@ -44,7 +46,7 @@ const DraggableStudentCard: React.FC<DraggableStudentCardProps> = ({
       style={style}
       {...listeners}
       {...attributes}
-      onDoubleClick={() => onDoubleClick(student)}
+      onDoubleClick={() => (onDoubleClick ? onDoubleClick(student) : onClick?.(student))}
       className={`
         relative bg-white rounded-lg p-3 border-2 transition-all duration-200 cursor-pointer
         ${isDragging 
@@ -97,14 +99,8 @@ const DraggableStudentCard: React.FC<DraggableStudentCardProps> = ({
           >
             {student.name}
           </p>
-          <p className="text-xs text-purple-600 font-bold">
-            总分: {student.totalPoints}
-          </p>
-          {student.availablePoints !== student.totalPoints && (
-            <p className="text-xs text-green-600">
-              可用: {student.availablePoints}
-            </p>
-          )}
+          <p className="text-xs text-purple-600 font-bold">总分: {student.totalPoints}</p>
+          <p className="text-xs text-green-600">可用: {student.availablePoints}</p>
         </div>
       </div>
       

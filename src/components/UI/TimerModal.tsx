@@ -24,6 +24,7 @@ const TimerModal: React.FC<TimerModalProps> = ({ isOpen, onClose }) => {
   const [isMinimized, setIsMinimized] = useState(false);
   const [position, setPosition] = useState<Position>({ x: 100, y: 100 });
   const [isDragging, setIsDragging] = useState(false);
+  const modalRef = useRef<HTMLDivElement | null>(null);
   
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -136,6 +137,22 @@ const TimerModal: React.FC<TimerModalProps> = ({ isOpen, onClose }) => {
     });
   };
 
+  // 打开时将计时器居中（仅首次）
+  useEffect(() => {
+    if (!isOpen) return;
+    const raf = requestAnimationFrame(() => {
+      if (!modalRef.current) return;
+      const rect = modalRef.current.getBoundingClientRect();
+      const centered = {
+        x: Math.max((window.innerWidth - rect.width) / 2, 0),
+        y: Math.max((window.innerHeight - rect.height) / 2, 0)
+      } as Position;
+      // 每次打开都强制居中
+      setPosition(centered);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
@@ -145,6 +162,7 @@ const TimerModal: React.FC<TimerModalProps> = ({ isOpen, onClose }) => {
       
       {/* 计时器浮窗 */}
       <motion.div
+        ref={modalRef}
         drag
         dragConstraints={constraintsRef}
         dragElastic={0.1}

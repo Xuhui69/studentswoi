@@ -8,9 +8,12 @@ import DroppableGroupArea from './DroppableGroupArea';
 import GroupMemberModal from './GroupMemberModal';
 import AddGroupMemberModal from './AddGroupMemberModal';
 import CreateGroupModal from './CreateGroupModal';
+import EditGroupNameModal from './EditGroupNameModal';
 import RightSidebar from '../Layout/RightSidebar';
 import Button from '../UI/Button';
 import { showToast } from '../UI/Toast';
+import ConfirmDialog from '../UI/ConfirmDialog';
+import BatchPointsModal from '../Students/BatchPointsModal';
 
 const GroupsPage: React.FC = () => {
   const {
@@ -34,6 +37,9 @@ const GroupsPage: React.FC = () => {
 
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [isCreateGroupModalOpen, setIsCreateGroupModalOpen] = useState(false);
+  const [renameModal, setRenameModal] = useState<{ isOpen: boolean; group: Group | null }>({ isOpen: false, group: null });
+  const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; group: Group | null }>({ isOpen: false, group: null });
+  const [groupBatchModal, setGroupBatchModal] = useState<{ isOpen: boolean; type: 'add' | 'deduct'; groupId: string }>({ isOpen: false, type: 'add', groupId: '' });
   const [addMemberModal, setAddMemberModal] = useState<{
     isOpen: boolean;
     groupId: string;
@@ -110,28 +116,14 @@ const GroupsPage: React.FC = () => {
     showToast.success(`小组“${name}”创建成功`);
   };
 
-  // 编辑小组
+  // 编辑小组（主题弹窗）
   const handleEditGroup = (group: Group) => {
-    const newName = prompt('修改小组名称:', group.name);
-    if (newName && newName.trim() !== group.name) {
-      updateGroup(group.id, { name: newName.trim() });
-    }
+    setRenameModal({ isOpen: true, group });
   };
 
-  // 删除小组
+  // 删除小组（主题弹窗）
   const handleDeleteGroup = (group: Group) => {
-    const groupStudents = getGroupStudents(group.id);
-    const message = groupStudents.length > 0
-      ? `确定要删除小组"${group.name}"吗？组内${groupStudents.length}名学生将被移回未分组状态。`
-      : `确定要删除小组"${group.name}"吗？`;
-
-    if (confirm(message)) {
-      // 将小组内的学生移回未分组
-      groupStudents.forEach(student => {
-        updateStudent(student.id, { groupId: undefined });
-      });
-      deleteGroup(group.id);
-    }
+    setDeleteModal({ isOpen: true, group });
   };
 
   // 添加学生到小组
@@ -238,6 +230,7 @@ const GroupsPage: React.FC = () => {
                   onDeleteGroup={handleDeleteGroup}
                   onAddStudent={handleAddStudent}
                   onBatchAddPoints={handleBatchAddPoints}
+                  onOpenBatchModal={(groupId, type) => setGroupBatchModal({ isOpen: true, type, groupId })}
                   onStudentDoubleClick={handleStudentDoubleClick}
                 />
               ))}
@@ -267,6 +260,39 @@ const GroupsPage: React.FC = () => {
         isOpen={!!selectedStudent}
         onClose={() => setSelectedStudent(null)}
       />
+      {/* 编辑组名 */}
+      <EditGroupNameModal
+        isOpen={renameModal.isOpen}
+        defaultName={renameModal.group?.name || ''}
+        onClose={() => setRenameModal({ isOpen: false, group: null })}
+        onSave={(newName) => renameModal.group && updateGroup(renameModal.group.id, { name: newName })}
+      />
+
+      {/* 删除确认 */}
+      <ConfirmDialog
+        isOpen={deleteModal.isOpen}
+        title="确认删除"
+        message={<div>
+          <p>删除小组“{deleteModal.group?.name}”？</p>
+          {deleteModal.group && getGroupStudents(deleteModal.group.id).length > 0 && (
+            <p className="text-sm text-gray-600 mt-1">组内 {getGroupStudents(deleteModal.group.id).length} 名成员将被移回未分组。</p>
+          )}
+        </div>}
+        variant="danger"
+        confirmText="确认删除"
+        onConfirm={() => {
+          const g = deleteModal.group;
+          if (g) {
+            // 将小组内的学生移回未分组
+            const list = getGroupStudents(g.id);
+            list.forEach(student => updateStudent(student.id, { groupId: undefined }));
+            deleteGroup(g.id);
+          }
+          setDeleteModal({ isOpen: false, group: null });
+        }}
+        onClose={() => setDeleteModal({ isOpen: false, group: null })}
+      />
+
       
       
       {/* 创建小组模态框 */}
@@ -283,6 +309,17 @@ const GroupsPage: React.FC = () => {
         groupName={addMemberModal.groupName}
         ungroupedStudents={ungroupedStudents}
         onAddMember={handleConfirmAddMember}
+      />
+      {/* 小组批量加/减分：复用学生批量 modal */}
+      <BatchPointsModal
+        isOpen={groupBatchModal.isOpen}
+        onClose={() => setGroupBatchModal({ ...groupBatchModal, isOpen: false })}
+        type={groupBatchModal.type}
+        selectedStudents={groupBatchModal.groupId ? getGroupStudents(groupBatchModal.groupId) : []}
+        onConfirm={async (points, reason) => {
+          const gid = groupBatchModal.groupId;
+          await handleBatchAddPoints(gid, points, reason);
+        }}
       />
       
       {/* v1.4 界面精简：移除未分组学生浮动框，减少界面干扰 */}

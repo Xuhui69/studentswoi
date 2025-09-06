@@ -4,7 +4,10 @@ import { Student, PointRecord } from '../../types';
 import { db } from '../../utils/database';
 import Modal from '../UI/Modal';
 import Card from '../UI/Card';
-import { motion } from 'framer-motion';
+// import { motion } from 'framer-motion';
+import Input from '../UI/Input';
+import Button from '../UI/Button';
+import { useStudentStore } from '../../stores/useStudentStore';
 
 interface GroupMemberModalProps {
   student: Student | null;
@@ -19,6 +22,9 @@ const GroupMemberModal: React.FC<GroupMemberModalProps> = ({
 }) => {
   const [pointHistory, setPointHistory] = useState<PointRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [opPoints, setOpPoints] = useState('');
+  const [opReason, setOpReason] = useState('');
+  const addPoints = useStudentStore(s => s.addPoints);
 
   // 加载学生积分历史
   useEffect(() => {
@@ -64,26 +70,17 @@ const GroupMemberModal: React.FC<GroupMemberModalProps> = ({
     };
   }, [pointHistory]);
 
-  // 格式化时间
+  // 格式化时间（精确到秒）
   const formatTime = (timestamp: number) => {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diffTime = now.getTime() - timestamp;
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-    const diffHours = Math.floor(diffTime / (1000 * 60 * 60));
-    const diffMinutes = Math.floor(diffTime / (1000 * 60));
-
-    if (diffMinutes < 1) return '刚刚';
-    if (diffMinutes < 60) return `${diffMinutes}分钟前`;
-    if (diffHours < 24) return `${diffHours}小时前`;
-    if (diffDays < 7) return `${diffDays}天前`;
-    
-    return date.toLocaleDateString('zh-CN', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    const d = new Date(timestamp);
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    const yyyy = d.getFullYear();
+    const MM = pad(d.getMonth() + 1);
+    const dd = pad(d.getDate());
+    const HH = pad(d.getHours());
+    const mm = pad(d.getMinutes());
+    const ss = pad(d.getSeconds());
+    return `${yyyy}-${MM}-${dd} ${HH}:${mm}:${ss}`;
   };
 
   if (!student) return null;
@@ -118,7 +115,7 @@ const GroupMemberModal: React.FC<GroupMemberModalProps> = ({
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+      </div>
 
         {/* 积分统计卡片 */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
@@ -171,6 +168,43 @@ const GroupMemberModal: React.FC<GroupMemberModalProps> = ({
           </Card>
         )}
 
+        {/* 单人自定义积分 */}
+        <Card className="mb-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-3">单人自定义积分</h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+            <Input
+              label="分值（可正可负）"
+              type="number"
+              value={opPoints}
+              onChange={(e) => setOpPoints(e.target.value)}
+              placeholder="例如：5 或 -3"
+            />
+            <Input
+              label="原因"
+              value={opReason}
+              onChange={(e) => setOpReason(e.target.value)}
+              placeholder="例如：课堂表现积极"
+            />
+            <Button
+              onClick={async () => {
+                if (!student) return;
+                const val = parseInt(opPoints, 10);
+                if (isNaN(val) || val === 0) return alert('请输入非零分值');
+                if (!opReason.trim()) return alert('请输入原因');
+                await addPoints(student.id, val, opReason.trim());
+                // 刷新历史
+                const records = await db.pointRecords.where('studentId').equals(student.id).toArray();
+                records.sort((a, b) => b.timestamp - a.timestamp);
+                setPointHistory(records);
+                setOpPoints('');
+                setOpReason('');
+              }}
+            >
+              确认提交
+            </Button>
+          </div>
+        </Card>
+
         {/* 积分历史 */}
         <Card>
           <div className="flex items-center gap-2 mb-4">
@@ -181,52 +215,27 @@ const GroupMemberModal: React.FC<GroupMemberModalProps> = ({
             </span>
           </div>
           
-          <div className="max-h-96 overflow-y-auto space-y-3">
+          <div className="max-h-96 overflow-y-auto">
             {isLoading ? (
               <div className="text-center py-8">
                 <div className="w-6 h-6 border-2 border-purple-600 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
                 <p className="text-sm text-gray-600">加载中...</p>
               </div>
             ) : pointHistory.length > 0 ? (
-              pointHistory.map((record, index) => (
-                <motion.div
-                  key={record.id}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: index * 0.02 }}
-                  className={`
-                    p-3 rounded-lg border transition-all
-                    ${record.points > 0 
-                      ? 'bg-green-50 border-green-200' 
-                      : 'bg-red-50 border-red-200'
-                    }
-                  `}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className={`
-                        w-8 h-8 rounded-full flex items-center justify-center
-                        ${record.points > 0 ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'}
-                      `}>
-                        {record.points > 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-                      </div>
-                      <div>
-                        <p className="font-medium text-gray-900">{record.reason}</p>
-                        <div className="flex items-center gap-2 text-xs text-gray-500">
-                          <Calendar className="w-3 h-3" />
-                          <span>{formatTime(record.timestamp)}</span>
-                        </div>
-                      </div>
+              <ul className="divide-y divide-gray-200">
+                {pointHistory.map((record) => (
+                  <li key={record.id} className="py-2 text-sm flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-gray-500">
+                      <Calendar className="w-3 h-3" />
+                      <span className="tabular-nums">{formatTime(record.timestamp)}</span>
                     </div>
-                    <div className={`
-                      text-lg font-bold
-                      ${record.points > 0 ? 'text-green-600' : 'text-red-600'}
-                    `}>
+                    <div className="flex-1 px-3 text-gray-800 truncate">{record.reason}</div>
+                    <div className={`font-bold ${record.points > 0 ? 'text-green-600' : 'text-red-600'}`}>
                       {record.points > 0 ? '+' : ''}{record.points}
                     </div>
-                  </div>
-                </motion.div>
-              ))
+                  </li>
+                ))}
+              </ul>
             ) : (
               <div className="text-center py-8 text-gray-400">
                 <History className="w-12 h-12 mx-auto mb-2" />

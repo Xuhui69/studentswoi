@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Award, Minus, Plus, RefreshCw } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -37,8 +37,18 @@ interface RandomPickerModalProps {
 }
 
 const RandomPickerModal: React.FC<RandomPickerModalProps> = ({ isOpen, onClose }) => {
-  const { getFilteredStudents, randomPickStudents } = useStudentStore();
-  const availableStudents = useMemo(getFilteredStudents, [getFilteredStudents]);
+  const students = useStudentStore(s => s.students);
+  const searchQuery = useStudentStore(s => s.searchQuery);
+  const selectedGender = useStudentStore(s => s.selectedGender);
+  const randomPickStudents = useStudentStore(s => s.randomPickStudents);
+  const availableStudents = useMemo(() => {
+    const q = (searchQuery || '').toLowerCase();
+    return students.filter(s => {
+      const matchesSearch = !q || s.name.toLowerCase().includes(q);
+      const matchesGender = selectedGender === 'all' || s.gender === selectedGender;
+      return matchesSearch && matchesGender;
+    });
+  }, [students, searchQuery, selectedGender]);
 
   const [pickCount, setPickCount] = useState(1);
   const [pickedStudents, setPickedStudents] = useState<Student[]>([]);
@@ -46,6 +56,13 @@ const RandomPickerModal: React.FC<RandomPickerModalProps> = ({ isOpen, onClose }
   const [avoidRepeat, setAvoidRepeat] = useState(true);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
   const resetPool = () => setExcludedIds(new Set());
+
+  // 当可用学生数量变化时，确保抽取人数不超过上限
+  useEffect(() => {
+    if (pickCount > availableStudents.length) {
+      setPickCount(Math.max(availableStudents.length, 1));
+    }
+  }, [availableStudents.length]);
 
   const handlePick = () => {
     const pool = avoidRepeat
@@ -136,7 +153,13 @@ const RandomPickerModal: React.FC<RandomPickerModalProps> = ({ isOpen, onClose }
                 </div>
               )}
 
-              {/* 显示与学生管理一致风格的头像网格 */}
+              {/* 空状态提示 */}
+              {availableStudents.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center text-gray-500">
+                  当前没有可抽取的学生（检查筛选条件或先添加学生）
+                </div>
+              ) : (
+              /* 显示与学生管理一致风格的头像网格 */
               <div className="flex-1 overflow-y-auto mt-2">
                 <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 gap-4">
                   {availableStudents.map((s) => {
@@ -157,6 +180,7 @@ const RandomPickerModal: React.FC<RandomPickerModalProps> = ({ isOpen, onClose }
                   })}
                 </div>
               </div>
+              )}
             </motion.div>
           ) : view === 'rolling' ? (
             <motion.div

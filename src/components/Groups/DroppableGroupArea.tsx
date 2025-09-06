@@ -14,6 +14,7 @@ interface DroppableGroupAreaProps {
   onDeleteGroup: (group: Group) => void;
   onAddStudent: (groupId: string) => void;
   onBatchAddPoints: (groupId: string, points: number, reason: string) => void;
+  onOpenBatchModal: (groupId: string, type: 'add' | 'deduct') => void;
   onStudentDoubleClick: (student: Student) => void;
 }
 
@@ -23,7 +24,8 @@ const DroppableGroupArea: React.FC<DroppableGroupAreaProps> = ({
   onEditGroup,
   onDeleteGroup,
   onAddStudent,
-  onBatchAddPoints,
+  onBatchAddPoints: _onBatchAddPoints,
+  onOpenBatchModal,
   onStudentDoubleClick,
 }) => {
   const { setNodeRef, isOver } = useDroppable({
@@ -34,7 +36,7 @@ const DroppableGroupArea: React.FC<DroppableGroupAreaProps> = ({
     },
   });
 
-  // 创建10列×5行的网格，支持最多50人
+  // 动态网格：10列，最多展示5行；高度随成员数增长
   const maxCapacity = 50;
   const columnsPerRow = 10;
   const maxRows = 5;
@@ -42,29 +44,25 @@ const DroppableGroupArea: React.FC<DroppableGroupAreaProps> = ({
   // 按排名排序学生
   const sortedStudents = [...students].sort((a, b) => b.totalPoints - a.totalPoints);
 
-  // 创建网格布局
-  const gridRows = Array.from({ length: maxRows }, (_, rowIndex) => {
-    return Array.from({ length: columnsPerRow }, (_, colIndex) => {
+  // 根据成员数量动态计算行数（多渲染一行作为缓冲，最多5行）
+  const rowsNeeded = Math.ceil(sortedStudents.length / columnsPerRow);
+  const rowsToShow = Math.min(Math.max(rowsNeeded + 1, 1), maxRows);
+  const gridRows = Array.from({ length: rowsToShow }, (_, rowIndex) =>
+    Array.from({ length: columnsPerRow }, (_, colIndex) => {
       const studentIndex = rowIndex * columnsPerRow + colIndex;
       return studentIndex < sortedStudents.length ? sortedStudents[studentIndex] : null;
-    });
-  });
+    })
+  );
 
-  const handleBatchOperation = (points: number, reason: string) => {
-    if (students.length === 0) {
-      alert(`${group.name}暂无成员，无法执行批量操作`);
-      return;
-    }
-    
-    if (confirm(`确定要为${group.name}的所有${students.length}名成员${reason}吗？`)) {
-      onBatchAddPoints(group.id, points, reason);
-    }
-  };
+  // 批量操作入口由上层通过 onOpenBatchModal 控制弹窗
 
   // v1.9 美化：计算小组统计数据
   const groupStats = {
     totalPoints: students.reduce((sum, s) => sum + s.totalPoints, 0),
-    avgPoints: students.length > 0 ? Math.round(students.reduce((sum, s) => sum + s.totalPoints, 0) / students.length) : 0,
+    availablePoints: students.reduce((sum, s) => sum + s.availablePoints, 0),
+    avgPoints: students.length > 0
+      ? Math.round(students.reduce((sum, s) => sum + s.totalPoints, 0) / students.length)
+      : 0,
     topStudent: sortedStudents[0]
   };
 
@@ -95,21 +93,35 @@ const DroppableGroupArea: React.FC<DroppableGroupAreaProps> = ({
                   <Trophy className="w-3 h-3" />
                   总分: {groupStats.totalPoints}
                 </span>
+                <span className="flex items-center gap-1">
+                  <Trophy className="w-3 h-3" />
+                  可用: {groupStats.availablePoints}
+                </span>
               </div>
             </div>
           </div>
           
           <div className="flex items-center gap-2">
-            {/* 批量操作按钮 */}
+            {/* 批量操作按钮（自定义） */}
             <Button
               size="sm"
               variant="secondary"
               icon={Zap}
-              onClick={() => handleBatchOperation(10, '全组加分')}
+              onClick={() => onOpenBatchModal(group.id, 'add')}
               className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white border-white border-opacity-30"
               disabled={students.length === 0}
             >
-              批量+10
+              批量加分
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={Zap}
+              onClick={() => onOpenBatchModal(group.id, 'deduct')}
+              className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white border-white border-opacity-30"
+              disabled={students.length === 0}
+            >
+              批量减分
             </Button>
             
             <Button
@@ -149,7 +161,7 @@ const DroppableGroupArea: React.FC<DroppableGroupAreaProps> = ({
       <div
         ref={setNodeRef}
         className={`
-          p-4 min-h-[300px] transition-all duration-300
+          p-4 min-h-[150px] transition-all duration-300
           ${isOver ? 'bg-gradient-to-br from-purple-50 to-pink-50 scale-[1.02]' : 'bg-gray-50'}
         `}
       >
@@ -192,8 +204,8 @@ const DroppableGroupArea: React.FC<DroppableGroupAreaProps> = ({
                           />
                         </motion.div>
                       );
-                    } else if (rowIndex * columnsPerRow + colIndex < maxCapacity) {
-                      // 空位占位符（更简洁）
+                    } else if (rowIndex === rowsToShow - 1 && rowIndex * columnsPerRow + colIndex < maxCapacity) {
+                      // 仅在最后一行渲染占位符，保持紧凑
                       return (
                         <div
                           key={`empty-${rowIndex}-${colIndex}`}
